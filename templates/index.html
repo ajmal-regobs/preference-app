@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>User Preferences</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        max-width: 640px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.5;
+      }
+      h1 { margin-bottom: 0.25rem; }
+      .muted { color: #888; font-size: 0.9rem; }
+      form { display: grid; gap: 0.5rem; margin: 1rem 0; }
+      .row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0.5rem; }
+      input, button {
+        padding: 0.5rem 0.75rem;
+        font-size: 1rem;
+        border-radius: 6px;
+        border: 1px solid #aaa;
+        background: transparent;
+        color: inherit;
+      }
+      button { cursor: pointer; background: #2563eb; color: white; border: 0; }
+      button.secondary { background: transparent; color: inherit; border: 1px solid #aaa; }
+      button.danger { background: transparent; color: #b91c1c; border: 1px solid #b91c1c; padding: 0.25rem 0.5rem; }
+      table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+      th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #333; }
+      #status { min-height: 1.25rem; font-size: 0.9rem; }
+      #status.error { color: #b91c1c; }
+      #status.ok { color: #15803d; }
+    </style>
+  </head>
+  <body>
+    <h1>User Preferences</h1>
+    <p class="muted">Stored as a Redis hash per user on ElastiCache.</p>
+
+    <form id="user-form">
+      <label>
+        User
+        <input id="user" name="user" required autocomplete="off" placeholder="e.g. ajmal" />
+      </label>
+      <div class="row">
+        <button type="submit">Load</button>
+      </div>
+    </form>
+
+    <form id="kv-form" hidden>
+      <div class="row">
+        <input id="key" placeholder="key" required autocomplete="off" />
+        <input id="value" placeholder="value" required autocomplete="off" />
+        <button type="submit">Save</button>
+      </div>
+    </form>
+
+    <div id="status"></div>
+
+    <table id="prefs" hidden>
+      <thead>
+        <tr><th>Key</th><th>Value</th><th></th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <script>
+      const userForm = document.getElementById("user-form");
+      const kvForm = document.getElementById("kv-form");
+      const userInput = document.getElementById("user");
+      const keyInput = document.getElementById("key");
+      const valueInput = document.getElementById("value");
+      const table = document.getElementById("prefs");
+      const tbody = table.querySelector("tbody");
+      const status = document.getElementById("status");
+      let currentUser = null;
+
+      function setStatus(msg, kind) {
+        status.textContent = msg || "";
+        status.className = kind || "";
+      }
+
+      function render(prefs) {
+        tbody.innerHTML = "";
+        const entries = Object.entries(prefs || {});
+        if (entries.length === 0) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td colspan="3" class="muted">No preferences yet.</td>`;
+          tbody.appendChild(tr);
+        } else {
+          for (const [k, v] of entries) {
+            const tr = document.createElement("tr");
+            const kTd = document.createElement("td");
+            const vTd = document.createElement("td");
+            const aTd = document.createElement("td");
+            kTd.textContent = k;
+            vTd.textContent = v;
+            const del = document.createElement("button");
+            del.textContent = "Delete";
+            del.className = "danger";
+            del.addEventListener("click", () => removeKey(k));
+            aTd.appendChild(del);
+            tr.append(kTd, vTd, aTd);
+            tbody.appendChild(tr);
+          }
+        }
+        table.hidden = false;
+      }
+
+      async function loadUser(user) {
+        setStatus("Loading…");
+        const res = await fetch(`/api/preferences/${encodeURIComponent(user)}`);
+        if (!res.ok) { setStatus(`Load failed (${res.status})`, "error"); return; }
+        const data = await res.json();
+        currentUser = user;
+        kvForm.hidden = false;
+        render(data.preferences);
+        setStatus(`Loaded for "${user}"`, "ok");
+      }
+
+      async function saveKV(key, value) {
+        setStatus("Saving…");
+        const res = await fetch(`/api/preferences/${encodeURIComponent(currentUser)}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ key, value }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          setStatus(err.error || `Save failed (${res.status})`, "error");
+          return;
+        }
+        setStatus("Saved", "ok");
+        await loadUser(currentUser);
+      }
+
+      async function removeKey(key) {
+        setStatus("Deleting…");
+        const res = await fetch(
+          `/api/preferences/${encodeURIComponent(currentUser)}/${encodeURIComponent(key)}`,
+          { method: "DELETE" },
+        );
+        if (!res.ok) { setStatus(`Delete failed (${res.status})`, "error"); return; }
+        setStatus("Deleted", "ok");
+        await loadUser(currentUser);
+      }
+
+      userForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const user = userInput.value.trim();
+        if (user) loadUser(user);
+      });
+
+      kvForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const key = keyInput.value.trim();
+        const value = valueInput.value;
+        if (!key) return;
+        saveKV(key, value);
+        keyInput.value = "";
+        valueInput.value = "";
+        keyInput.focus();
+      });
+    </script>
+  </body>
+</html>
