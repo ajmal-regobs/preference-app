@@ -71,6 +71,24 @@ On EC2/ECS the env vars are typically injected by the task/instance
 definition, so `.env` isn't required — `load_dotenv()` is a no-op when the
 file is absent.
 
+## Docker
+
+Build:
+
+```bash
+docker build -t preference-app .
+```
+
+Run (local dev, passing env vars directly):
+
+```bash
+docker run --rm -p 8080:8080 --env-file .env preference-app
+```
+
+On ECS, omit `--env-file` and set the variables in the task definition.
+AWS credentials are picked up from the task role automatically — no need to
+mount or pass them.
+
 Production (on EC2/ECS with the role attached):
 
 ```bash
